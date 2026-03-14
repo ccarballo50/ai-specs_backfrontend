@@ -1,0 +1,103 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: core_pg
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - core_pg_data:/var/lib/postgresql/data
+    networks:
+      - core_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  directus:
+    image: directus/directus:11.15.1
+    container_name: core_directus_clean
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8055:8055"
+    environment:
+      KEY: ${DIRECTUS_KEY}
+      SECRET: ${DIRECTUS_SECRET}
+
+      DB_CLIENT: pg
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+
+      PUBLIC_URL: https://directus.zonasazules.es
+      ADMIN_EMAIL: ccarballo50@gmail.com
+      ADMIN_PASSWORD: Cescarcarcar8*
+    networks:
+      - core_net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.core-directus.rule=Host(`directus.zonasazules.es`)"
+      - "traefik.http.routers.core-directus.entrypoints=websecure"
+      - "traefik.http.routers.core-directus.tls=true"
+      - "traefik.http.routers.core-directus.tls.certresolver=le"
+      - "traefik.http.services.core-directus.loadbalancer.server.port=8055"
+
+  core-inbound-worker:
+    build:
+      context: ./core-inbound-worker
+      dockerfile: Dockerfile
+    container_name: core_inbound_worker
+    restart: unless-stopped
+    env_file:
+      - ./core-wrapper/.env
+    networks:
+      - core_net
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  core-outbox-worker:
+    build: ./core-outbox-worker
+    container_name: core_outbox_worker
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    env_file:
+      - ./core-wrapper/.env
+    environment:
+      OUTBOX_BATCH_SIZE: "10"
+      OUTBOX_POLL_MS: "1000"
+    networks:
+      - core_net
+
+  core-provider-worker:
+    build: ./core-provider-worker
+    container_name: core_provider_worker
+    restart: unless-stopped
+    env_file:
+      - ./core-wrapper/.env
+    environment:
+      PGUSER: core_user
+      PGPASSWORD: core_password
+      RETRY_BASE_SECONDS: "30"
+      RETRY_MAX_SECONDS: "600"
+      RETRY_MULTIPLIER: "2"
+    depends_on:
+      - postgres
+    networks:
+      - core_net
+
+volumes:
+  core_pg_data:
+
+networks:
+  core_net:
+    external: true

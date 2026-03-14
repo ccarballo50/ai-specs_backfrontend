@@ -1,0 +1,26 @@
+services:
+  core-wrapper:
+    build:
+      context: ../services/core-wrapper
+      dockerfile: Dockerfile
+    container_name: core_wrapper
+    restart: unless-stopped
+    env_file:
+      - ../services/core-wrapper/.env
+    networks:
+      - core_net
+    ports:
+      - "127.0.0.1:8081:8081" 
+  core-inbound-worker:
+    build:
+      context: ../services/core-inbound-worker
+      dockerfile: Dockerfile
+    container_name: core_inbound_worker
+    restart: unless-stopped
+    env_file:
+      - ../services/core-wrapper/.env
+    networks:
+      - core_net
+networks:
+  core_net:
+    external: true

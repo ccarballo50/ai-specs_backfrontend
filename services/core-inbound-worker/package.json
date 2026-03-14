@@ -1,0 +1,14 @@
+{
+  "name": "core-inbound-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "pg": "^8.11.5",
+    "pino": "^9.0.0"
+  }
+}

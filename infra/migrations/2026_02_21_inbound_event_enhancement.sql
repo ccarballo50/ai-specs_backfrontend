@@ -1,0 +1,11 @@
+ALTER TABLE inbound_event
+ADD COLUMN IF NOT EXISTS correlation_id VARCHAR(128) NOT NULL DEFAULT 'system';
+
+ALTER TABLE inbound_event
+ADD COLUMN IF NOT EXISTS processed_at TIMESTAMPTZ NULL;
+
+ALTER TABLE inbound_event
+ADD COLUMN IF NOT EXISTS error_code VARCHAR(64) NULL;
+
+ALTER TABLE inbound_event
+ADD COLUMN IF NOT EXISTS error_summary TEXT NULL;

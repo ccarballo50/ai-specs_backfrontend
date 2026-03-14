@@ -1,0 +1,48 @@
+# ================================
+# CORE SaaS - Edge Gateway
+# ================================
+
+# ----------------
+# FRONTEND + API
+# ----------------
+
+zonasazules.es {
+
+    encode gzip
+
+    route {
+
+        handle_path /api/* {
+            reverse_proxy localhost:8081
+        }
+
+        handle {
+            reverse_proxy localhost:3000
+        }
+
+    }
+}
+
+
+# ----------------
+# API directa (debug / integraciones)
+# ----------------
+
+api.zonasazules.es {
+
+    encode gzip
+
+    reverse_proxy localhost:8081
+}
+
+
+# ----------------
+# Directus Admin
+# ----------------
+
+directus.zonasazules.es {
+
+    encode gzip
+
+    reverse_proxy localhost:8055
+}

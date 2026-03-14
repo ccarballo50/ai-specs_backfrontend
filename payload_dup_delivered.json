@@ -1,0 +1,23 @@
+{
+  "entry": [
+    {
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "metadata": {
+              "phone_number_id": "TEST_PHONE_ID_1"
+            },
+            "statuses": [
+              {
+                "id": "wamid.HBgLMzQ2ODY4NTE5ODIVAgARGBJGNTZBMkM5QzQ0M0M2N0Q0QzAA",
+                "status": "delivered",
+                "timestamp": "1772000000"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

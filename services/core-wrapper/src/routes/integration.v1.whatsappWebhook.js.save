@@ -1,0 +1,88 @@
+const crypto = require("crypto");
+const { randomUUID } = require("crypto");
+const { cfg } = require("../config");
+const { query } = require("../db/pg");
+
+async function route(app) {
+
+  // Challenge verification (GET)
+  app.get("/integration/v1/whatsapp/webhook", async (req, reply) => {
+    const { "hub.mode": mode, "hub.verify_token": token, "hub.challenge": challenge } = req.query;
+
+    if (mode === "subscribe" && token === process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN) {
+      return reply.code(200).send(challenge);
+    }
+
+    return reply.code(403).send({ error: "Forbidden" });
+  });
+
+  // Webhook receiver (POST)
+  app.post("/integration/v1/whatsapp/webhook", async (req, reply) => {
+    try {
+      const signature = req.headers["x-hub-signature-256"];
+      const contentType = req.headers["content-type"];
+
+      if (!contentType || !contentType.startsWith("application/json")) {
+	return reply.code(415).send("Unsupported Media Type");
+      }
+
+      if (!signature) {
+        return reply.code(400).send("Missing signature");
+      }
+
+      const rawBody = req.rawBody;
+
+      if (!rawBody) {
+        return reply.code(500).send("Raw body missing");
+      }
+
+// Signature format: "sha256=<hex>"
+      const [algo, receivedHex] = (signature || "").split("=");
+
+      if (algo !== "sha256" || !receivedHex) {
+        return reply.code(403).send("Invalid signature format");
+      }
+
+      const computedHex = crypto
+        .createHmac("sha256", process.env.WHATSAPP_APP_SECRET)
+        .update(rawBody)
+        .digest("hex");
+
+      const receivedBuffer = Buffer.from(receivedHex, "hex");
+      const computedBuffer = Buffer.from(computedHex, "hex");
+
+      if (
+        receivedBuffer.length !== computedBuffer.length ||
+        !crypto.timingSafeEqual(receivedBuffer, computedBuffer)
+      ) {
+        return reply.code(403).send("Invalid signature");
+      }
+      const correlationId = randomUUID();
+
+      const eventType =
+        req.body?.entry?.[0]?.changes?.[0]?.field || "unknown";
+
+      const entryCount = Array.isArray(req.body?.entry)
+        ? req.body.entry.length
+        : 0;
+
+      req.log.info({
+        msg: "whatsapp_webhook_valid",
+        correlation_id: correlationId,
+        event_type: eventType,
+        entry_count: entryCount
+      });
+
+
+
+      return reply.code(200).send("OK");
+    } catch (err) {
+      console.error("Webhook error FULL:", err);
+      console.error("STACK:", err.stack);
+      return reply.code(500).send("Internal error");
+    }
+  });
+
+  }
+
+module.exports = { route };

@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+*.log
+docker-volumes/
+postgres-data/
+tmp/
+dist/
+build/
+infra/letsencrypt/
+infra/caddy/
+*.pem
+*.key
