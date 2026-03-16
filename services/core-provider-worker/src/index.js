@@ -698,23 +698,58 @@ async function processOne() {
         },
       ],
     });
-    const response = await axios.post(
-      url,
-      {
-        messaging_product: "whatsapp",
-        to: String(recipient),
-        type: "text",
-        text: { body: content || "" },
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${TOKEN}`,
-          "Content-Type": "application/json",
+
+    let response;
+
+    try {
+      response = await axios.post(
+        url,
+        {
+          messaging_product: "whatsapp",
+          to: String(recipient),
+          type: "text",
+          text: { body: content || "" },
         },
-        timeout: 10000,
-        family: 4,
-      },
-    );
+        {
+          headers: {
+            Authorization: `Bearer ${TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          timeout: 10000,
+          family: 4,
+        },
+      );
+    } catch (err) {
+      const code = err?.response?.data?.error?.code;
+
+      if (code === 470) {
+        console.log("auto_template_fallback activated");
+
+        response = await axios.post(
+          url,
+          {
+            messaging_product: "whatsapp",
+            to: String(recipient),
+            type: "template",
+            template: {
+              name: "hello_world",
+              language: { code: "en_US" },
+            },
+          },
+          {
+            headers: {
+              Authorization: `Bearer ${TOKEN}`,
+              "Content-Type": "application/json",
+            },
+            timeout: 10000,
+            family: 4,
+          },
+        );
+      } else {
+        throw err;
+      }
+    }
+
     const latencyMs = nowMs() - t0;
     console.log("query.ok", {
       tag: "Q19_HTTP_SEND_AXIOS",

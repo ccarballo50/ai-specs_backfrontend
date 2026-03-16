@@ -1,6 +1,7 @@
 const { query } = require("../db/pg");
 
 async function route(app) {
+  // Tenant dashboard (ya existente)
   app.get("/read/v1/tenant/dashboard", async (req, reply) => {
     const sql = `
       SELECT
@@ -28,6 +29,7 @@ async function route(app) {
     `;
 
     const result = await query(sql);
+
     return {
       data: result.rows,
       meta: {

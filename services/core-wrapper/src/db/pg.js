@@ -7,7 +7,7 @@ const pool = new Pool({
   database: cfg.pg.database,
   user: cfg.pg.user,
   password: cfg.pg.password,
-  ssl: cfg.pg.ssl
+  ssl: cfg.pg.ssl,
 });
 
 async function query(text, params) {

@@ -94,6 +94,23 @@ services:
       - postgres
     networks:
       - core_net
+  core_wrapper:
+    build: ./core-wrapper
+    container_name: core_wrapper
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: core_user
+      PGPASSWORD: core_password
+      PGDATABASE: core
+      PGPORT: 5432
+      PORT: 8080
+    depends_on:
+      - postgres
+    networks:
+      - core_net
+    ports:
+      - "8080:8080"
 
 volumes:
   core_pg_data:

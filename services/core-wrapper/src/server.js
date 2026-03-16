@@ -10,14 +10,18 @@ const {
 const {
   route: tenantDashboardRoute,
 } = require("./routes/read.v1.tenantDashboard");
+
+const { query } = require("./db/pg");
 const fastify = require("fastify");
 const { cfg } = require("./config");
+const dashboardRoutes = require("./routes/read.v1.dashboard");
 
 async function main() {
   const app = fastify({
     logger: { level: cfg.logLevel },
     bodyLimit: 1048576,
   });
+
   // Necesario para validar firma webhook (raw body)
   app.addContentTypeParser(
     "application/json",
@@ -35,6 +39,7 @@ async function main() {
 
   // Health
   app.get("/health", async () => ({ ok: true }));
+
   // Metrics dashboard (temporal para frontend)
   app.get("/read/v1/metrics", async () => {
     return {
@@ -66,10 +71,12 @@ async function main() {
       },
     });
   });
+
   await readRoute(app);
   await commandRoute(app);
   await whatsappWebhookRoute(app);
   await tenantDashboardRoute(app);
+  await dashboardRoutes.route(app);
   await app.listen({ port: cfg.port, host: "0.0.0.0" });
 }
 
