@@ -109,37 +109,6 @@ async function route(app) {
       meta: { error: false, status: 200 },
     };
   });
-
-  // ⭐ Dashboard overview (aggregated)
-  app.get("/read/v1/dashboard/overview", async () => {
-    const activity = await query(
-      `SELECT * FROM core_dashboard.activity_summary`,
-    );
-    const reliability = await query(
-      `SELECT * FROM core_dashboard.reliability_summary`,
-    );
-    const impact = await query(`SELECT * FROM core_dashboard.impact_summary`);
-    const engagement = await query(
-      `SELECT * FROM core_dashboard.client_engagement`,
-    );
-    const channelHealth = await query(
-      `SELECT * FROM core_dashboard.channel_health`,
-    );
-
-    return {
-      data: {
-        activity: activity.rows[0],
-        reliability: reliability.rows[0],
-        impact: impact.rows[0],
-        engagement: engagement.rows[0],
-        channel_health: channelHealth.rows,
-      },
-      meta: {
-        error: false,
-        status: 200,
-      },
-    };
-  });
 }
 
 module.exports = { route };

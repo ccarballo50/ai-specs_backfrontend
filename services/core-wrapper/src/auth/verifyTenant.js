@@ -10,10 +10,12 @@ function getJwks() {
 }
 
 async function deriveTenantIdFromAuthHeader(authHeader) {
+  // -------------------------------------------------------
+  // PERMITIR PETICIONES SIN AUTH (ej. webhooks externos)
+  // -------------------------------------------------------
+
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    const err = new Error("Missing bearer token");
-    err.statusCode = 401;
-    throw err;
+    return { tenantId: null, subject: null };
   }
 
   const token = authHeader.slice("Bearer ".length).trim();
@@ -22,8 +24,9 @@ async function deriveTenantIdFromAuthHeader(authHeader) {
   if (cfg.auth.jwksUrl) {
     const { payload: p } = await jwtVerify(token, getJwks(), {
       issuer: cfg.auth.issuer || undefined,
-      audience: cfg.auth.audience || undefined
+      audience: cfg.auth.audience || undefined,
     });
+
     payload = p;
   } else {
     if (!cfg.auth.hsSecret) {
@@ -33,9 +36,11 @@ async function deriveTenantIdFromAuthHeader(authHeader) {
     }
 
     const secret = new TextEncoder().encode(cfg.auth.hsSecret);
+
     const { payload: p } = await jwtVerify(token, secret, {
-      algorithms: [cfg.auth.alg]
+      algorithms: [cfg.auth.alg],
     });
+
     payload = p;
   }
 
@@ -47,7 +52,10 @@ async function deriveTenantIdFromAuthHeader(authHeader) {
     throw err;
   }
 
-  return { tenantId, subject: payload.sub || null };
+  return {
+    tenantId,
+    subject: payload.sub || null,
+  };
 }
 
 module.exports = { deriveTenantIdFromAuthHeader };

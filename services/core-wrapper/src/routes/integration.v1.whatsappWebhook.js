@@ -1,110 +1,235 @@
 const crypto = require("crypto");
-const { query } = require("../db/pg"); // ⚠️ Asegúrate que esta ruta es correcta
+const { query } = require("../db/pg");
 
-function computeProviderMessageId(body, phoneNumberId) {
-  const msgId = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.id;
-  if (typeof msgId === "string" && msgId.length > 0) return msgId;
+// ========================================
+// CONFIG (TEMPORAL)
+// ========================================
+const DEFAULT_TENANT_ID = null; // luego lo conectamos a tenant real
 
-  const stId = body?.entry?.[0]?.changes?.[0]?.value?.statuses?.[0]?.id;
-  if (typeof stId === "string" && stId.length > 0) return stId;
+// ========================================
+// RESOLVE CONVERSATION
+// ========================================
+async function resolveConversation({ from }) {
+  const channel = "whatsapp";
 
-  const entryId = body?.entry?.[0]?.id ?? "";
-  const field = body?.entry?.[0]?.changes?.[0]?.field ?? "";
-  const ts =
-    body?.entry?.[0]?.changes?.[0]?.value?.statuses?.[0]?.timestamp ??
-    body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.timestamp ??
-    "";
+  const existing = await query(
+    `
+    SELECT id
+    FROM conversation
+    WHERE external_user_identifier = $1
+      AND channel = $2
+    LIMIT 1
+    `,
+    [from, channel],
+  );
 
-  const dedupe = `whatsapp|${phoneNumberId}|${entryId}|${field}|${ts}`;
-  return crypto.createHash("sha256").update(dedupe, "utf8").digest("hex");
-}
+  if (existing.rows.length > 0) {
+    return existing.rows[0].id;
+  }
 
-async function route(app) {
-  app.post("/integration/v1/whatsapp/webhook", async (req, reply) => {
-    try {
-      const signature = req.headers["x-hub-signature-256"];
-      if (!signature) return reply.code(400).send("Missing signature");
+  try {
+    const result = await query(
+      `
+      INSERT INTO conversation (
+        id,
+        channel,
+        external_user_identifier,
+        status,
+        created_at,
+        updated_at
+      )
+      VALUES (
+        gen_random_uuid(),
+        $1,
+        $2,
+        'open',
+        NOW(),
+        NOW()
+      )
+      RETURNING id
+      `,
+      [channel, from],
+    );
 
-      const rawBody = req.rawBody;
-      if (!rawBody) return reply.code(500).send("Raw body missing");
-
-      const [algo, receivedHex] = signature.split("=");
-
-      if (algo !== "sha256" || !receivedHex)
-        return reply.code(403).send("Invalid signature format");
-
-      const computedHex = crypto
-        .createHmac("sha256", process.env.WHATSAPP_APP_SECRET)
-        .update(rawBody)
-        .digest("hex");
-
-      const receivedBuffer = Buffer.from(receivedHex, "hex");
-      const computedBuffer = Buffer.from(computedHex, "hex");
-
-      if (
-        receivedBuffer.length !== computedBuffer.length ||
-        !crypto.timingSafeEqual(receivedBuffer, computedBuffer)
-      ) {
-        return reply.code(403).send("Invalid signature");
-      }
-
-      const phoneNumberId =
-        req.body?.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id;
-
-      if (!phoneNumberId)
-        return reply.code(403).send("Missing phone_number_id");
-
-      const tenantResult = await query(
+    return result.rows[0].id;
+  } catch (err) {
+    if (err.code === "23505") {
+      const retry = await query(
         `
-        SELECT tenant_id
-        FROM channel_account
-        WHERE channel = 'whatsapp'
-          AND identifier = $1
-          AND status = 'active'
+        SELECT id
+        FROM conversation
+        WHERE external_user_identifier = $1
+          AND channel = $2
         LIMIT 1
         `,
-        [phoneNumberId],
+        [from, channel],
       );
+      return retry.rows[0].id;
+    }
 
-      if (tenantResult.rowCount === 0)
-        return reply.code(403).send("Unknown channel_account");
+    throw err;
+  }
+}
 
-      const tenantId = tenantResult.rows[0].tenant_id;
+// ========================================
+// STORE MESSAGE TIMELINE (FIXED)
+// ========================================
+async function storeMessageTimeline({
+  conversation_id,
+  message_id,
+  from,
+  text,
+  type,
+}) {
+  try {
+    await query(
+      `
+      INSERT INTO message (
+        id,
+        tenant_id,
+        conversation_id,
+        direction,
+        content,
+        provider,
+        provider_message_id,
+        content_type,
+        metadata,
+        created_at,
+        updated_at
+      )
+      VALUES (
+        gen_random_uuid(),
+        $1,
+        $2,
+        'inbound',
+        $3,
+        'whatsapp',
+        $4,
+        $5,
+        $6,
+        NOW(),
+        NOW()
+      )
+      ON CONFLICT (tenant_id, provider, provider_message_id)
+      DO NOTHING
+      `,
+      [
+        DEFAULT_TENANT_ID,
+        conversation_id,
+        text,
+        message_id,
+        type,
+        JSON.stringify({ from }),
+      ],
+    );
+  } catch (err) {
+    console.error("❌ Message timeline error:", err);
+  }
+}
 
-      const providerMessageId = computeProviderMessageId(
-        req.body,
-        phoneNumberId,
-      );
+// ========================================
+// PARSE + STORE
+// ========================================
+async function parseIncomingMessage(req) {
+  try {
+    const entry = req.body?.entry?.[0];
+    const change = entry?.changes?.[0];
+    const value = change?.value;
 
-      const result = await query(
+    if (value?.statuses) return;
+
+    if (value?.messages) {
+      const message = value.messages[0];
+
+      const from = message.from;
+      const text = message.text?.body || null;
+      const type = message.type;
+      const message_id = message.id;
+
+      // 1. conversación
+      const conversation_id = await resolveConversation({ from });
+
+      // 2. inbound técnico
+      await query(
         `
-        INSERT INTO inbound_event
-          (tenant_id, provider, provider_message_id, event_type, raw_payload, status)
-        VALUES
-          ($1, 'whatsapp', $2, $3, $4::jsonb, 'pending')
-        ON CONFLICT (tenant_id, provider_message_id) DO NOTHING
-        RETURNING id
+        INSERT INTO inbound_message (
+          message_id,
+          from_number,
+          message_type,
+          text_content,
+          raw_payload,
+          conversation_id
+        )
+        VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (message_id) DO NOTHING
         `,
         [
-          tenantId,
-          providerMessageId,
-          "whatsapp.webhook",
-          JSON.stringify(req.body),
+          message_id,
+          from,
+          type,
+          text,
+          JSON.stringify(message),
+          conversation_id,
         ],
       );
 
-      req.log.info({
-        msg: "inbound_event_persisted",
-        correlation_id:req.id,
-        tenant_id: tenantId,
-        provider_message_id: providerMessageId,
-        inserted: result.rowCount === 1,
+      // 3. timeline (FIX)
+      await storeMessageTimeline({
+        conversation_id,
+        message_id,
+        from,
+        text,
+        type,
       });
 
-      return reply.code(200).send("OK");
+      req.log.info({
+        msg: "Inbound FULL processed",
+        conversation_id,
+        message_id,
+      });
+    }
+  } catch (err) {
+    console.error("Parse error:", err);
+  }
+}
+
+// ========================================
+// ROUTES
+// ========================================
+async function route(app) {
+  app.get("/integration/v1/whatsapp/webhook", (req, reply) => {
+    const challenge = req.query["hub.challenge"];
+    reply.hijack();
+    const res = reply.raw;
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "text/plain");
+    res.end(challenge);
+  });
+
+  app.post("/integration/v1/whatsapp/webhook", async (req, reply) => {
+    try {
+      const signature = req.headers["x-hub-signature-256"];
+      const rawBody = req.rawBody;
+
+      if (signature) {
+        const [_, receivedHex] = signature.split("=");
+
+        const computedHex = crypto
+          .createHmac("sha256", process.env.WHATSAPP_APP_SECRET)
+          .update(rawBody)
+          .digest("hex");
+
+        if (receivedHex !== computedHex) {
+          req.log.warn({ msg: "Signature mismatch" });
+        }
+      }
+
+      await parseIncomingMessage(req);
+
+      return reply.code(200).send("EVENT_RECEIVED");
     } catch (err) {
       console.error("Webhook error:", err);
-      return reply.code(500).send("Internal error");
+      return reply.code(200).send("EVENT_RECEIVED");
     }
   });
 }

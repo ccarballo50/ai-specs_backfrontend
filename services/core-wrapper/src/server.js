@@ -1,20 +1,18 @@
-const {
-  route: commandRoute,
-} = require("./routes/command.v1.conversationCreate");
-const {
-  route: readRoute,
-} = require("./routes/read.v1.conversationSummaryCard");
-const {
-  route: whatsappWebhookRoute,
-} = require("./routes/integration.v1.whatsappWebhook");
-const {
-  route: tenantDashboardRoute,
-} = require("./routes/read.v1.tenantDashboard");
+const {} = require("./routes/command.v1.conversationCreate");
 
-const { query } = require("./db/pg");
+const {} = require("./routes/read.v1.conversationSummaryCard");
+
+const {} = require("./routes/integration.v1.whatsappWebhook");
+
+const {} = require("./routes/read.v1.tenantDashboard");
+
+const fastifyPostgres = require("@fastify/postgres");
+
 const fastify = require("fastify");
 const { cfg } = require("./config");
-const dashboardRoutes = require("./routes/read.v1.dashboard");
+const correlationMiddleware = require("./middleware/correlation");
+const rateLimit = require("@fastify/rate-limit");
+const loadRoutes = require("./utils/loadRoutes");
 
 async function main() {
   const app = fastify({
@@ -22,7 +20,19 @@ async function main() {
     bodyLimit: 1048576,
   });
 
-  // Necesario para validar firma webhook (raw body)
+  app.addHook("onRequest", correlationMiddleware);
+  /*
+  await app.register(rateLimit, {
+    max: 100,
+    timeWindow: "1 minute",
+    allowList: (req) => {
+      if (req.url.startsWith("/integration/v1/whatsapp/webhook")) {
+        return true;
+      }
+      return false;
+    },
+  });
+  */
   app.addContentTypeParser(
     "application/json",
     { parseAs: "string" },
@@ -37,10 +47,6 @@ async function main() {
     },
   );
 
-  // Health
-  app.get("/health", async () => ({ ok: true }));
-
-  // Metrics dashboard (temporal para frontend)
   app.get("/read/v1/metrics", async () => {
     return {
       tenants: 3,
@@ -50,16 +56,14 @@ async function main() {
     };
   });
 
-  // Global error handler
   app.setErrorHandler((err, req, reply) => {
     const status = err.statusCode || 500;
-    const correlationId = req.headers["x-correlation-id"] || null;
 
-    req.log.info({
+    req.log.error({
       msg: "error",
       status,
       err: String(err),
-      correlationId,
+      correlation_id: req.correlationId || null,
     });
 
     reply.code(status).send({
@@ -67,20 +71,31 @@ async function main() {
       meta: {
         error: true,
         status,
-        correlation_id: correlationId,
+        correlation_id: req.correlationId || null,
       },
     });
   });
 
-  await readRoute(app);
-  await commandRoute(app);
-  await whatsappWebhookRoute(app);
-  await tenantDashboardRoute(app);
-  await dashboardRoutes.route(app);
-  await app.listen({ port: cfg.port, host: "0.0.0.0" });
+  await app.register(fastifyPostgres, {
+    connectionString: process.env.DATABASE_URL,
+  });
+
+  await loadRoutes(app);
+
+  console.log(app.printRoutes());
+
+  await app.listen({
+    port: cfg.port,
+    host: "0.0.0.0",
+  });
 }
 
 main().catch((err) => {
-  console.error(JSON.stringify({ msg: "fatal", err: String(err) }));
+  console.error(
+    JSON.stringify({
+      msg: "fatal",
+      err: String(err),
+    }),
+  );
   process.exit(1);
 });
