@@ -111,7 +111,8 @@ async function storeMessageTimeline({
         NOW()
       )
       ON CONFLICT (tenant_id, provider, provider_message_id)
-      DO NOTHING
+      WHERE direction = 'inbound'
+      DO NOTHING  
       `,
       [
         DEFAULT_TENANT_ID,
@@ -210,18 +211,21 @@ async function route(app) {
     try {
       const signature = req.headers["x-hub-signature-256"];
       const rawBody = req.rawBody;
+      const appSecret = process.env.WHATSAPP_APP_SECRET;
 
-      if (signature) {
+      if (signature && appSecret) {
         const [_, receivedHex] = signature.split("=");
 
         const computedHex = crypto
-          .createHmac("sha256", process.env.WHATSAPP_APP_SECRET)
+          .createHmac("sha256", appSecret)
           .update(rawBody)
           .digest("hex");
 
         if (receivedHex !== computedHex) {
           req.log.warn({ msg: "Signature mismatch" });
         }
+      } else {
+        req.log.warn({ msg: "Signature validation skipped (no secret)" });
       }
 
       await parseIncomingMessage(req);

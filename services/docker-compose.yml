@@ -56,10 +56,14 @@ services:
       dockerfile: Dockerfile
     container_name: core_inbound_worker
     restart: unless-stopped
-    env_file:
-      - ./core-wrapper/.env
+
+    environment:
+      DATABASE_URL: postgresql://core_user:core_password@core_pg:5432/core
+      NODE_ENV: production
+
     networks:
       - core_net
+
     depends_on:
       postgres:
         condition: service_healthy
