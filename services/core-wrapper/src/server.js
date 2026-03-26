@@ -2,7 +2,7 @@ const {} = require("./routes/command.v1.conversationCreate");
 
 const {} = require("./routes/read.v1.conversationSummaryCard");
 
-const {} = require("./routes/integration.v1.whatsappWebhook");
+const whatsappWebhookRoutes = require("./routes/integration.v1.whatsappWebhook");
 
 const {} = require("./routes/read.v1.tenantDashboard");
 
@@ -81,6 +81,8 @@ async function main() {
   });
 
   await loadRoutes(app);
+
+  await app.register(whatsappWebhookRoutes);
 
   console.log(app.printRoutes());
 

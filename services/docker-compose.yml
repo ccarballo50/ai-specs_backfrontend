@@ -1,3 +1,5 @@
+version: "3.9"
+
 services:
   postgres:
     image: postgres:16
@@ -42,31 +44,20 @@ services:
       ADMIN_PASSWORD: Cescarcarcar8*
     networks:
       - core_net
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.core-directus.rule=Host(`directus.zonasazules.es`)"
-      - "traefik.http.routers.core-directus.entrypoints=websecure"
-      - "traefik.http.routers.core-directus.tls=true"
-      - "traefik.http.routers.core-directus.tls.certresolver=le"
-      - "traefik.http.services.core-directus.loadbalancer.server.port=8055"
 
   core-inbound-worker:
     build:
       context: ./core-inbound-worker
-      dockerfile: Dockerfile
     container_name: core_inbound_worker
     restart: unless-stopped
-
     environment:
       DATABASE_URL: postgresql://core_user:core_password@core_pg:5432/core
       NODE_ENV: production
-
-    networks:
-      - core_net
-
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      - core_net
 
   core-outbox-worker:
     build: ./core-outbox-worker
@@ -86,6 +77,8 @@ services:
     build: ./core-provider-worker
     container_name: core_provider_worker
     restart: unless-stopped
+    depends_on:
+      - postgres
     env_file:
       - ./core-wrapper/.env
     environment:
@@ -94,14 +87,15 @@ services:
       RETRY_BASE_SECONDS: "30"
       RETRY_MAX_SECONDS: "600"
       RETRY_MULTIPLIER: "2"
-    depends_on:
-      - postgres
     networks:
       - core_net
+
   core_wrapper:
     build: ./core-wrapper
     container_name: core_wrapper
     restart: unless-stopped
+    depends_on:
+      - postgres
     environment:
       PGHOST: postgres
       PGUSER: core_user
@@ -109,15 +103,43 @@ services:
       PGDATABASE: core
       PGPORT: 5432
       PORT: 8080
-    depends_on:
-      - postgres
+      NODE_ENV: production
+      WHATSAPP_APP_SECRET: Cescarcar8
     networks:
       - core_net
     ports:
       - "8080:8080"
 
+  core_frontend:
+    build:
+      context: /home/cesar/core/apps/core-frontend
+    container_name: core_frontend
+    restart: unless-stopped
+    networks:
+      - core_net
+    expose:
+      - "3000"
+
+  core_caddy:
+    image: caddy:2
+    container_name: core_caddy
+    restart: unless-stopped
+    depends_on:
+      - core_frontend
+    networks:
+      - core_net
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /home/cesar/core/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
 volumes:
   core_pg_data:
+  caddy_data:
+  caddy_config:
 
 networks:
   core_net:

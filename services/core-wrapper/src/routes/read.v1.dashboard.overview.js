@@ -1,12 +1,10 @@
-'use strict';
+"use strict";
 
 const { query } = require("../db/pg");
 
 async function route(app) {
-
   app.get("/read/v1/dashboard/overview", async (request, reply) => {
     try {
-
       // Obtener métricas de actividad
       const activityResult = await query(`
         SELECT
@@ -15,7 +13,7 @@ async function route(app) {
           messages_month,
           clients_contacted_today,
           clients_contacted_month
-        FROM dashboard_activity
+        FROM core_dashboard.activity_summary
         ORDER BY snapshot_date DESC
         LIMIT 1
       `);
@@ -27,8 +25,7 @@ async function route(app) {
           failed,
           pending,
           success_rate
-        FROM dashboard_reliability
-        ORDER BY snapshot_date DESC
+        FROM core_dashboard.reliability_summary
         LIMIT 1
       `);
 
@@ -45,29 +42,25 @@ async function route(app) {
           delivered: reliability.delivered || 0,
           failed: reliability.failed || 0,
           pending: reliability.pending || 0,
-          success_rate: reliability.success_rate || 0
+          success_rate: reliability.success_rate || 0,
         },
         meta: {
           error: false,
-          status: 200
-        }
+          status: 200,
+        },
       });
-
     } catch (error) {
-
       request.log.error(error);
 
       return reply.code(500).send({
         data: null,
         meta: {
           error: true,
-          status: 500
-        }
+          status: 500,
+        },
       });
-
     }
   });
-
 }
 
 module.exports = { route };

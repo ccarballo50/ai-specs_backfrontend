@@ -1,0 +1,167 @@
+]633;E;echo '===== Dockerfile =====';253ee95f-2c5b-4c08-8a95-29c55cfe9705]633;C===== Dockerfile =====
+FROM node:20
+
+WORKDIR /app
+
+# Instalar dependencias
+COPY package*.json ./
+RUN npm install
+
+# Copiar código
+COPY . .
+
+# Build de producción
+RUN npm run build
+
+# Exponer puerto
+EXPOSE 3000
+
+# Arranque en producción
+CMD ["npm", "start"]
+===== docker-compose.yml =====
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: core_pg
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - core_pg_data:/var/lib/postgresql/data
+    networks:
+      - core_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  directus:
+    image: directus/directus:11.15.1
+    container_name: core_directus_clean
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8055:8055"
+    environment:
+      KEY: ${DIRECTUS_KEY}
+      SECRET: ${DIRECTUS_SECRET}
+
+      DB_CLIENT: pg
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+
+      PUBLIC_URL: https://directus.zonasazules.es
+      ADMIN_EMAIL: ccarballo50@gmail.com
+      ADMIN_PASSWORD: Cescarcarcar8*
+    networks:
+      - core_net
+
+  core-inbound-worker:
+    build:
+      context: ./core-inbound-worker
+    container_name: core_inbound_worker
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://core_user:core_password@core_pg:5432/core
+      NODE_ENV: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - core_net
+
+  core-outbox-worker:
+    build: ./core-outbox-worker
+    container_name: core_outbox_worker
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    env_file:
+      - ./core-wrapper/.env
+    environment:
+      OUTBOX_BATCH_SIZE: "10"
+      OUTBOX_POLL_MS: "1000"
+    networks:
+      - core_net
+
+  core-provider-worker:
+    build: ./core-provider-worker
+    container_name: core_provider_worker
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    env_file:
+      - ./core-wrapper/.env
+    environment:
+      PGUSER: core_user
+      PGPASSWORD: core_password
+      RETRY_BASE_SECONDS: "30"
+      RETRY_MAX_SECONDS: "600"
+      RETRY_MULTIPLIER: "2"
+    networks:
+      - core_net
+
+  core_wrapper:
+    build: ./core-wrapper
+    container_name: core_wrapper
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    environment:
+      PGHOST: postgres
+      PGUSER: core_user
+      PGPASSWORD: core_password
+      PGDATABASE: core
+      PGPORT: 5432
+      PORT: 8080
+      NODE_ENV: production
+      WHATSAPP_APP_SECRET: Cescarcar8
+    networks:
+      - core_net
+    ports:
+      - "8080:8080"
+
+  core_frontend:
+    build:
+      context: /home/cesar/core/apps/core-frontend
+    container_name: core_frontend
+    restart: unless-stopped
+    networks:
+      - core_net
+    expose:
+      - "3000"
+
+  core_caddy:
+    image: caddy:2
+    container_name: core_caddy
+    restart: unless-stopped
+    depends_on:
+      - core_frontend
+    networks:
+      - core_net
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /home/cesar/core/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  core_pg_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  core_net:
+    external: true
